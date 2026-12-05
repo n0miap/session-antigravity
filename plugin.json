@@ -1,0 +1,13 @@
+{
+  "name": "session-pulse",
+  "displayName": "Session Pulse",
+  "description": "Live session health, context & cache radar, quota burn breakdown, step latency profiler, and configurable project sync/build guardrails in Antigravity's side panel.",
+  "version": "1.0.0",
+  "author": "nomiap",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Mở bảng Session Pulse cho cuộc hội thoại này",
+    "Kiểm tra sức khỏe ngữ cảnh, cache và xem có nên /compact chưa",
+    "Tìm bước chậm nhất, tốn quota nhất và kiểm tra trạng thái đồng bộ project"
+  ]
+}

@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session Pulse</title>
+<script src="/preload.js"></script>
+<style>
+  :root {
+    --bg: transparent;
+    --card: rgba(128,128,128,.07);
+    --card-2: rgba(128,128,128,.12);
+    --line: rgba(128,128,128,.20);
+    --fg: inherit;
+    --dim: rgba(128,128,128,.85);
+    --blue: #3b82f6;
+    --cyan: #10b981;
+    --purple: #a855f7;
+    --amber: #f59e0b;
+    --rose: #ef4444;
+    --green: #10b981;
+    --indigo: #6366f1;
+    color-scheme: light dark;
+  }
+  :root[data-theme="light"] {
+    --card: rgba(15,23,42,.04);
+    --card-2: rgba(15,23,42,.08);
+    --line: rgba(15,23,42,.13);
+    --dim: rgba(15,23,42,.62);
+    --blue: #2563eb;
+    --cyan: #059669;
+    --purple: #7c3aed;
+    --amber: #d97706;
+    --rose: #dc2626;
+    --green: #059669;
+    --indigo: #4f46e5;
+  }
+  :root[data-theme="dark"] {
+    --card: rgba(255,255,255,.05);
+    --card-2: rgba(255,255,255,.10);
+    --line: rgba(255,255,255,.13);
+    --dim: rgba(226,232,240,.65);
+    --blue: #60a5fa;
+    --cyan: #34d399;
+    --purple: #c084fc;
+    --amber: #fbbf24;
+    --rose: #f87171;
+    --green: #34d399;
+    --indigo: #818cf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--fg);
+    font-size: 13px; line-height: 1.42;
+    padding: 12px 13px 22px; overflow-y: auto;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+  .dim { color: var(--dim); }
+  .good { color: var(--green); }
+  .warn { color: var(--amber); }
+  .bad { color: var(--rose); }
+  .empty { padding: 36px 14px; text-align: center; color: var(--dim); }
+
+  .hdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .title { font-size: 14px; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .actions { display: flex; gap: 4px; flex-shrink: 0; }
+  button {
+    font: inherit; font-size: 11px; font-weight: 600; color: var(--fg);
+    background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+    padding: 4px 8px; cursor: pointer;
+  }
+  button:hover { background: var(--card-2); }
+  .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 11px; color: var(--dim); }
+  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--card-2); border: 1px solid var(--line); font-weight: 600; color: var(--fg); }
+  .pill.model { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 35%, transparent); }
+  .pill.proj { color: var(--indigo); border-color: color-mix(in srgb, var(--indigo) 35%, transparent); background: color-mix(in srgb, var(--indigo) 10%, transparent); }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+
+  .warm-banner {
+    margin-bottom: 10px; border-radius: 9px; padding: 8px 10px; font-size: 11.5px;
+    border: 1px solid var(--line); background: var(--card);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .warm-banner.warm-ok {
+    flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px;
+    border-color: color-mix(in srgb, var(--green) 35%, transparent);
+    background: color-mix(in srgb, var(--green) 8%, transparent);
+  }
+  .warm-banner.warm-warn {
+    border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+    background: color-mix(in srgb, var(--amber) 12%, transparent);
+  }
+  .warm-banner.warm-danger {
+    border-color: color-mix(in srgb, var(--rose) 55%, transparent);
+    background: color-mix(in srgb, var(--rose) 14%, transparent);
+  }
+  .warm-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; }
+  .warm-banner.warm-warn .warm-head { color: var(--amber); }
+  .warm-banner.warm-danger .warm-head { color: var(--rose); }
+  .warm-pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rose); margin-right: 5px; animation: lostpulse 1.1s ease-in-out infinite; }
+  .warm-tip { font-size: 10.5px; font-weight: 600; color: var(--fg); opacity: .9; }
+
+  .hero {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 11px; margin-bottom: 10px;
+    display: grid; grid-template-columns: 58px 1fr; gap: 11px; align-items: center;
+    border-left: 3px solid var(--hero-c, var(--green));
+  }
+  .ring-wrap { position: relative; width: 58px; height: 58px; }
+  .ring-wrap svg { transform: rotate(-90deg); }
+  .ring-val { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: 16px; }
+  .opt-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; flex-wrap: wrap; }
+  .opt-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  .opt-ok { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+  .opt-compact { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+  .opt-new { background: color-mix(in srgb, var(--rose) 18%, transparent); color: var(--rose); }
+  .opt-fresh { background: var(--card-2); color: var(--dim); }
+  .opt-action { font-size: 12px; font-weight: 600; }
+  .opt-more { margin-top: 4px; font-size: 11px; color: var(--dim); }
+  .opt-more summary { cursor: pointer; font-weight: 600; color: var(--fg); user-select: none; opacity: .85; }
+  .opt-more ul { margin: 4px 0 0 15px; display: flex; flex-direction: column; gap: 2px; }
+
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; margin-bottom: 10px; }
+  .box-hdr { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .guard-list { display: flex; flex-direction: column; gap: 5px; }
+  .guard-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    padding: 6px 8px; border-radius: 7px; background: var(--card-2); font-size: 11.5px;
+    border-left: 3px solid var(--dim);
+  }
+  .guard-item.g-ok { border-left-color: var(--green); }
+  .guard-item.g-warn { border-left-color: var(--amber); }
+  .guard-item.g-fail { border-left-color: var(--rose); }
+  .guard-item.g-running { border-left-color: var(--blue); }
+  .g-title { font-weight: 700; font-size: 11.5px; }
+  .g-detail { font-size: 11px; color: var(--dim); margin-top: 1px; }
+  .g-badge { flex-shrink: 0; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; }
+  .g-ok .g-badge { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+  .g-warn .g-badge { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+  .g-fail .g-badge { background: color-mix(in srgb, var(--rose) 18%, transparent); color: var(--rose); }
+  .g-running .g-badge { background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
+
+  .kpilist { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .krow { display: grid; grid-template-columns: 70px auto 1fr; align-items: baseline; gap: 6px; font-size: 12px; }
+  .krow .kl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+  .krow .kv { font-size: 15px; font-weight: 800; }
+  .krow .ks { font-size: 11px; color: var(--dim); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-bar { height: 5px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
+  .mini-bar i { display: block; height: 100%; border-radius: 999px; }
+  .bar-track { height: 7px; border-radius: 999px; background: var(--card-2); overflow: hidden; display: flex; }
+  .bar-in { background: var(--blue); }
+  .bar-cache { background: var(--cyan); }
+  .bar-out { background: var(--purple); }
+  .legend { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 10.5px; color: var(--dim); }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+
+  .radar-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .radar-tile {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .radar-tile.clickable { cursor: pointer; }
+  .radar-tile.clickable:hover { background: var(--card-2); }
+  .radar-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--dim); }
+  .radar-val { font-size: 14px; font-weight: 800; }
+  .radar-sub { font-size: 10.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .charts-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 10px; }
+  @media (min-width: 680px) { .charts-grid { grid-template-columns: 1fr 1fr; } }
+  .chart-hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; flex-wrap: wrap; }
+  .chart-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 7px; font-size: 10px; color: var(--dim); }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 3px; }
+  .chart-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+  .chart-wrap { width: 100%; overflow: hidden; }
+  svg.chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .chart-note { font-size: 10.5px; color: var(--dim); margin-top: 4px; }
+  .chart-tooltip {
+    position: fixed; z-index: 9999; pointer-events: none; display: none;
+    min-width: 205px; max-width: 265px;
+    background: rgba(15, 23, 42, .96); color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px;
+    padding: 8px 10px; font-size: 11px; line-height: 1.45;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .38);
+  }
+  :root[data-theme="light"] .chart-tooltip {
+    background: rgba(255, 255, 255, .98); color: #0f172a;
+    border-color: rgba(15, 23, 42, .18); box-shadow: 0 8px 24px rgba(15, 23, 42, .15);
+  }
+  .tt-row { display: flex; justify-content: space-between; gap: 10px; }
+
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 3px; margin-bottom: 8px; }
+  .tab { background: transparent; border: none; padding: 5px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--dim); }
+  .tab.active { background: var(--card-2); color: var(--fg); }
+
+  .step-item {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 9px; margin-bottom: 6px; cursor: pointer;
+    border-left: 3px solid color-mix(in srgb, var(--amber) var(--ca, 0%), var(--line));
+  }
+  .step-item:hover { background: var(--card-2); }
+  .step-item.hl { outline: 2px solid var(--blue); }
+  .step-item.lost {
+    border-color: color-mix(in srgb, var(--rose) 55%, var(--line));
+    border-left: 3px solid var(--rose);
+    background: color-mix(in srgb, var(--rose) 7%, var(--card));
+  }
+  @keyframes lostpulse { 0%,100%{opacity:1} 50%{opacity:.72} }
+  .step-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .step-id { font-weight: 700; font-size: 12px; }
+  .step-burn { font-weight: 700; font-size: 11.5px; color: var(--indigo); }
+  .step-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 4px 0 5px; font-size: 11px; }
+  .chip { padding: 3px 5px; border-radius: 5px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip.in { background: color-mix(in srgb, var(--blue) var(--a, 14%), transparent); color: var(--blue); }
+  .chip.ca {
+    background: color-mix(in srgb, hsl(var(--h, 120) 76% 42%) 18%, transparent);
+    color: hsl(var(--h, 120) 76% 36%);
+  }
+  :root[data-theme="dark"] .chip.ca { color: hsl(var(--h, 120) 82% 66%); }
+  .chip.ca.lost {
+    background: color-mix(in srgb, var(--rose) 22%, transparent);
+    color: var(--rose); font-weight: 700; animation: lostpulse 1.5s ease-in-out infinite;
+  }
+  .chip.out { background: color-mix(in srgb, var(--purple) var(--a, 14%), transparent); color: var(--purple); }
+  .chip.lat { background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber); }
+
+  .step-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; }
+  .ctx { color: var(--dim); margin-right: auto; }
+  .ctx .up { color: var(--amber); font-weight: 600; }
+  .ctx .down { color: var(--green); font-weight: 600; }
+  .tag { padding: 1px 6px; border-radius: 999px; background: var(--card-2); color: var(--dim); font-size: 10.5px; max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag.warn { background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); font-weight: 700; }
+  .tag.bad { background: color-mix(in srgb, var(--rose) 18%, transparent); color: var(--rose); font-weight: 700; }
+  .step-detail { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 11.5px; }
+  .bill-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 5px; }
+  .bill-grid > div { background: var(--card-2); border-radius: 6px; padding: 5px 6px; }
+  .err-txt { margin-top: 4px; color: var(--rose); font-size: 11px; word-break: break-word; }
+
+  .list-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .list-row:last-child { border-bottom: none; }
+  .list-main { min-width: 0; flex: 1; }
+  .list-title { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .list-sub { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .list-right { text-align: right; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+  .step-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+
+  footer { margin-top: 12px; font-size: 11px; color: var(--dim); display: flex; justify-content: space-between; gap: 8px; }
+</style>
+</head>
+<body>
+<main id="main"><p class="empty">Đang phân tích phiên hiện tại...</p></main>
+<div id="chartTooltip" class="chart-tooltip"></div>
+
+<script>
+(() => {
+  const POLL_MS = 3000;
+  const params = new URLSearchParams(location.search);
+  const conversationId = (window.sidecar && window.sidecar.conversationId) || params.get('conversationId') || '';
+  const doFetch = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+  const main = document.getElementById('main');
+  const tooltipEl = document.getElementById('chartTooltip');
+
+  let report = null;
+  let lastSig = '';
+  let activeTab = 'steps';
+  let expandedStep = null;
+  let highlightStep = null;
+  let heroOpen = false;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  function fmtTok(n) {
+    n = Number(n || 0);
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(Math.round(n));
+  }
+  function fmtSec(ms) {
+    const s = Number(ms || 0) / 1000;
+    if (s <= 0) return '0s';
+    if (s < 60) return `${s.toFixed(1)}s`;
+    const m = Math.floor(s / 60);
+    return `${m}p ${Math.round(s % 60)}s`;
+  }
+  function fmtDur(sec) {
+    sec = Number(sec || 0);
+    if (sec < 60) return `${sec}s`;
+    const m = Math.floor(sec / 60), s = sec % 60;
+    if (m < 60) return `${m}p ${s}s`;
+    return `${Math.floor(m / 60)}g ${m % 60}p`;
+  }
+  function fmtTime(ts) {
+    if (!ts) return '';
+    return new Date(ts * 1000).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+  function fmtCountdown(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }
+  function fmtIdleLong(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    if (sec < 60) return `${sec}s`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}p ${sec % 60}s`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}g ${Math.floor((sec % 3600) / 60)}p`;
+    return `${Math.floor(sec / 86400)} ngày`;
+  }
+
+  const WARM_PROFILES = [
+    { re: /gemini[-_\s]*4[-_\s]*hydrogen|\bhydrogen\b/i, name: 'Gemini 4 Hydrogen', limitMin: 5, warnSec: 240, tip: 'Gửi lượt nhẹ trước phút thứ 5 nếu còn làm tiếp để tránh reset cache' },
+    { re: /gemini[-_\s]*4[-_\s]*neon|\bneon\b/i, name: 'Gemini 4 Neon', limitMin: 59, warnSec: 54 * 60, tip: 'Sắp hết 59 phút giữ cache — gửi lượt mới nếu cần giữ ngữ cảnh ấm' },
+  ];
+
+  function getWarmProfile(rep) {
+    if (!rep) return null;
+    return WARM_PROFILES.find(p => p.re.test(String(rep.last_model || '')))
+      || WARM_PROFILES.find(p => p.re.test(String(rep.primary_model || '')))
+      || null;
+  }
+
+  function renderWarmBannerHtml(rep) {
+    const prof = getWarmProfile(rep);
+    if (!rep || rep.error || !rep.token_step_count || !prof) return '';
+    const lastTs = Number(rep.last_step_timestamp || rep.last_timestamp || 0);
+    if (!lastTs) return '';
+    const limitSec = prof.limitMin * 60;
+    const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - lastTs);
+    if (elapsed >= limitSec) {
+      return `<div class="warm-banner warm-danger num">
+        <div class="warm-head"><span><i class="warm-pulse"></i>Quá ${prof.limitMin} phút chưa tương tác (${fmtIdleLong(elapsed)})</span></div>
+        <div>Model ${esc(prof.name)} đã quá ngưỡng giữ cache ${prof.limitMin} phút — lượt kế có nguy cơ nạp lại 100% ngữ cảnh.</div>
+        <div class="warm-tip">${esc(prof.tip)}</div>
+      </div>`;
+    }
+    if (elapsed >= prof.warnSec) {
+      const rem = limitSec - elapsed;
+      return `<div class="warm-banner warm-warn num">
+        <div class="warm-head"><span>⏳ Sắp hết TTL cache ${prof.limitMin}p · còn ${fmtCountdown(rem)}</span></div>
+        <div>${esc(prof.name)} sắp hết hạn giữ cache — ${esc(prof.tip)}</div>
+      </div>`;
+    }
+    const rem = limitSec - elapsed;
+    return `<div class="warm-banner warm-ok num">
+      <span style="color:var(--green);font-weight:700">🔥 Cache đang ấm (${esc(prof.name)}) · ${fmtCountdown(elapsed)} / ${prof.limitMin}:00</span>
+      <span class="dim">Còn ${fmtCountdown(rem)}</span>
+    </div>`;
+  }
+
+  let lastWarmHtml = '';
+  function updateWarmBanner() {
+    const el = document.getElementById('warmAlert');
+    if (!el) return;
+    const html = renderWarmBannerHtml(report);
+    if (html !== lastWarmHtml) {
+      lastWarmHtml = html;
+      el.innerHTML = html;
+    }
+  }
+
+  function syncThemeContrast() {
+    try {
+      const fg = getComputedStyle(document.body).color || '';
+      const m = fg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+      if (m) {
+        const lum = (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255;
+        document.documentElement.dataset.theme = lum < 0.5 ? 'light' : 'dark';
+      }
+    } catch {}
+  }
+
+  function renderContextChart(steps, ctxWarn, ctxCompact) {
+    if (!steps || !steps.length) return '<div class="dim" style="padding:18px 0;text-align:center">Chưa có dữ liệu ngữ cảnh.</div>';
+    const W = 310, H = 148, padL = 44, padR = 10, padT = 13, padB = 22;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const totals = steps.map(s => Number(s.cached_tokens || 0) + Number(s.uncached_input_tokens || 0) + Number(s.output_tokens || 0));
+    const maxV = Math.max(...totals, 1);
+    const warn = Number(ctxWarn || 150000), crit = Number(ctxCompact || 200000);
+
+    const parts = [];
+    for (let i = 0; i <= 4; i++) {
+      const r = i / 4, y = padT + plotH - r * plotH;
+      parts.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="3,3"/>`);
+      parts.push(`<text x="${padL - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="10.5" font-weight="700" class="num">${fmtTok(maxV * r)}</text>`);
+    }
+    if (maxV >= warn * 0.7) {
+      [[warn, 'var(--amber)', fmtTok(warn)], [crit, 'var(--rose)', fmtTok(crit)]].forEach(([lvl, col, lbl]) => {
+        if (lvl <= maxV * 1.05) {
+          const y = padT + plotH - Math.min(1, lvl / maxV) * plotH;
+          parts.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${col}" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.85"/>`);
+          parts.push(`<text x="${W - padR - 2}" y="${(y - 3).toFixed(1)}" text-anchor="end" fill="${col}" font-size="10" font-weight="700" class="num">${lbl}</text>`);
+        }
+      });
+    }
+
+    const n = steps.length, slotW = plotW / Math.max(n, 1), barW = Math.max(4, Math.min(20, slotW * 0.62));
+    const lblStep = Math.max(1, Math.ceil(n / 5));
+
+    steps.forEach((s, idx) => {
+      const cx = padL + idx * slotW + slotW / 2;
+      let curY = padT + plotH;
+      let hasBar = false;
+      [
+        [Number(s.cached_tokens || 0), 'var(--cyan)'],
+        [Number(s.uncached_input_tokens || 0), 'var(--blue)'],
+        [Number(s.output_tokens || 0), 'var(--purple)'],
+      ].forEach(([val, col]) => {
+        if (val <= 0) return;
+        hasBar = true;
+        const h = Math.max(1.2, (val / maxV) * plotH);
+        curY -= h;
+        parts.push(`<rect x="${(cx - barW / 2).toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" rx="1.2"/>`);
+      });
+      if (s.cache_drop && hasBar) {
+        parts.push(`<circle cx="${cx.toFixed(1)}" cy="${Math.max(padT + 3, curY - 5).toFixed(1)}" r="3.1" fill="var(--rose)"/>`);
+      }
+      if (highlightStep === s.step_index && hasBar) {
+        const totH = padT + plotH - curY;
+        parts.push(`<rect x="${(cx - barW / 2 - 1.5).toFixed(1)}" y="${(curY - 1.5).toFixed(1)}" width="${(barW + 3).toFixed(1)}" height="${(totH + 3).toFixed(1)}" rx="2.5" fill="none" stroke="var(--fg)" stroke-width="1.4"/>`);
+      }
+      if (idx === 0 || idx === n - 1 || (idx % lblStep === 0 && (n - 1 - idx) >= Math.ceil(lblStep * 0.6))) {
+        parts.push(`<text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--dim)" font-size="10.5" font-weight="700" class="num">#${s.step_index}</text>`);
+      }
+      parts.push(`<rect class="chart-hit" data-step="${s.step_index}" x="${(padL + idx * slotW).toFixed(1)}" y="${padT}" width="${Math.max(4, slotW).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer"/>`);
+    });
+    return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}">${parts.join('')}</svg>`;
+  }
+
+  function renderBurnLatencyChart(steps, outWeight) {
+    if (!steps || !steps.length) return '<div class="dim" style="padding:18px 0;text-align:center">Chưa có dữ liệu burn & độ trễ.</div>';
+    const W = 310, H = 148, padL = 44, padR = 10, padT = 13, padB = 22;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const wOut = Number(outWeight || 4);
+    const maxBurn = Math.max(...steps.map(s => Number(s.burn_tokens || 0)), 1);
+    const maxDur = Math.max(...steps.map(s => Number(s.duration_ms || 0)), 1000);
+
+    const parts = [];
+    for (let i = 0; i <= 4; i++) {
+      const r = i / 4, y = padT + plotH - r * plotH;
+      parts.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="3,3"/>`);
+      parts.push(`<text x="${padL - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="10.5" font-weight="700" class="num">${fmtTok(maxBurn * r)}</text>`);
+    }
+
+    const n = steps.length, slotW = plotW / Math.max(n, 1), barW = Math.max(4, Math.min(20, slotW * 0.62));
+    const lblStep = Math.max(1, Math.ceil(n / 5));
+    const latPts = [];
+
+    steps.forEach((s, idx) => {
+      const cx = padL + idx * slotW + slotW / 2;
+      let curY = padT + plotH;
+      let hasBar = false;
+      [
+        [Number(s.uncached_input_tokens || 0), 'var(--blue)'],
+        [Number(s.output_tokens || 0) * wOut, 'var(--purple)'],
+      ].forEach(([val, col]) => {
+        if (val <= 0) return;
+        hasBar = true;
+        const h = Math.max(1.2, (val / maxBurn) * plotH);
+        curY -= h;
+        parts.push(`<rect x="${(cx - barW / 2).toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" rx="1.2"/>`);
+      });
+      if (highlightStep === s.step_index && hasBar) {
+        const totH = padT + plotH - curY;
+        parts.push(`<rect x="${(cx - barW / 2 - 1.5).toFixed(1)}" y="${(curY - 1.5).toFixed(1)}" width="${(barW + 3).toFixed(1)}" height="${(totH + 3).toFixed(1)}" rx="2.5" fill="none" stroke="var(--fg)" stroke-width="1.4"/>`);
+      }
+      const cyLat = padT + plotH - (Number(s.duration_ms || 0) / maxDur) * plotH;
+      latPts.push(`${cx.toFixed(1)},${cyLat.toFixed(1)}`);
+
+      if (idx === 0 || idx === n - 1 || (idx % lblStep === 0 && (n - 1 - idx) >= Math.ceil(lblStep * 0.6))) {
+        parts.push(`<text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--dim)" font-size="10.5" font-weight="700" class="num">#${s.step_index}</text>`);
+      }
+      parts.push(`<rect class="chart-hit" data-step="${s.step_index}" x="${(padL + idx * slotW).toFixed(1)}" y="${padT}" width="${Math.max(4, slotW).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer"/>`);
+    });
+
+    if (latPts.length > 1) {
+      parts.push(`<polyline fill="none" stroke="var(--amber)" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" points="${latPts.join(' ')}" pointer-events="none"/>`);
+    }
+    return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}">${parts.join('')}</svg>`;
+  }
+
+  function exportCsv() {
+    if (!report || !report.steps) return;
+    const head = [
+      'step_index', 'turn_index', 'model', 'input_tokens', 'uncached_input_tokens',
+      'cached_tokens', 'output_tokens', 'burn_tokens', 'cache_hit_rate',
+      'delta_context', 'duration_ms', 'cache_drop', 'switched_model', 'media_count', 'tools'
+    ];
+    const rows = report.steps.map(s => [
+      s.step_index, s.turn_index, `"${s.model}"`, s.input_tokens, s.uncached_input_tokens,
+      s.cached_tokens, s.output_tokens, s.burn_tokens, s.cache_hit_rate,
+      s.delta_context, s.duration_ms, s.cache_drop ? 1 : 0, s.switched_model ? 1 : 0,
+      s.media_count || 0, `"${(s.tool_details || []).map(t => t.name).join('; ')}"`
+    ].join(','));
+    const blob = new Blob(['\uFEFF' + [head.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `session-pulse-${report.session_id.slice(0, 8)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function jumpToStep(idx) {
+    if (!idx && idx !== 0) return;
+    activeTab = 'steps';
+    expandedStep = idx;
+    highlightStep = idx;
+    render();
+    const target = main.querySelector(`.step-item[data-step="${idx}"]`);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function render() {
+    syncThemeContrast();
+    if (!report) return;
+    if (report.error === 'no-conversation') {
+      main.innerHTML = '<p class="empty">Hãy mở một cuộc hội thoại trong Antigravity.<br>Session Pulse sẽ tự động phân tích đúng phiên đó.</p>';
+      return;
+    }
+    if (report.error === 'no-transcript') {
+      main.innerHTML = '<p class="empty">Phiên này chưa có <code>transcript.jsonl</code>.<br>Gửi tin nhắn đầu tiên để bắt đầu theo dõi.</p>';
+      return;
+    }
+    if (report.error) {
+      main.innerHTML = `<p class="empty">Không đọc được dữ liệu phiên: ${esc(report.message || report.error)}</p>`;
+      return;
+    }
+
+    const t = report.totals || {};
+    const h = report.health || {};
+    const rad = report.radar || {};
+    const gr = report.guardrails || {};
+    const tr = report.trends || {};
+    const projLabels = gr.project_labels || {};
+
+    const scoreColor = h.state === 'ok' ? 'var(--green)' : h.state === 'compact' ? 'var(--amber)' : h.state === 'new' ? 'var(--rose)' : 'var(--dim)';
+    const badgeCls = h.state === 'ok' ? 'opt-ok' : h.state === 'compact' ? 'opt-compact' : h.state === 'new' ? 'opt-new' : 'opt-fresh';
+    const r = 24, circ = 2 * Math.PI * r, dash = circ * (1 - ((h.score || 0) / 100));
+
+    const stepsArr = report.steps || [];
+    const tokenSteps = stepsArr.filter(s => s.has_usage !== false && Number(s.total_tokens || 0) > 0);
+    const modelStepCount = report.model_step_count || stepsArr.length;
+
+    const burnTotal = Number(t.burn_tokens || 0);
+    const nonCacheShareBase = Math.max(1, Number(t.uncached_input_tokens || 0) + Number(t.output_tokens || 0) + Number(t.cached_tokens || 0));
+    const pIn = (Number(t.uncached_input_tokens || 0) / nonCacheShareBase) * 100;
+    const pCa = (Number(t.cached_tokens || 0) / nonCacheShareBase) * 100;
+    const pOut = (Number(t.output_tokens || 0) / nonCacheShareBase) * 100;
+
+    const checks = gr.checks || [];
+    const guardHtml = checks.length ? `
+      <div class="box">
+        <div class="box-hdr">
+          <span>🛡️ Nhắc đồng bộ Project</span>
+          <span class="num">${checks.filter(c => c.status === 'ok').length}/${checks.length} OK</span>
+        </div>
+        <div class="guard-list">
+          ${checks.map(c => {
+            const cls = c.status === 'ok' ? 'g-ok' : c.status === 'fail' ? 'g-fail' : c.status === 'running' ? 'g-running' : 'g-warn';
+            const btxt = c.status === 'ok' ? 'OK' : c.status === 'fail' ? 'LỖI' : c.status === 'running' ? 'ĐANG CHẠY' : 'LƯU Ý';
+            return `<div class="guard-item ${cls}">
+              <div>
+                <div class="g-title">${esc(c.title)}</div>
+                <div class="g-detail">${esc(c.detail)}</div>
+              </div>
+              <span class="g-badge">${btxt}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : '';
+
+    let tabBody = '';
+    if (activeTab === 'steps') {
+      const mx = k => Math.max(1, ...tokenSteps.map(x => Number(x[k] || 0)));
+      const mIn = mx('uncached_input_tokens'), mOut = mx('output_tokens'), mBurn = mx('burn_tokens');
+      const lvl = (v, m, lo, hi) => (lo + (hi - lo) * Math.sqrt(Math.max(0, v) / m)).toFixed(0) + '%';
+      const rev = [...stepsArr].reverse();
+      tabBody = rev.length ? rev.map(s => {
+        const isOpen = expandedStep === s.step_index;
+        const isHl = highlightStep === s.step_index;
+        const deltaStr = s.delta_context >= 0 ? `+${fmtTok(s.delta_context)}` : fmtTok(s.delta_context);
+        const toolsHtml = (s.tool_details || []).length
+          ? Object.values(s.tool_details.reduce((m, td) => { const k = td.name; (m[k] = m[k] || { td, n: 0 }).n++; return m; }, {})).map(({ td, n }) => `<span class="tag" title="${esc(td.name)} — ${esc(td.summary)}">${esc(String(td.name).replace(/^mcp_[^_]+(?:-[^_]+)*_[^_]+(?:-[^_]+)*_/, ''))}${n > 1 ? ` ×${n}` : ''}</span>`).join('') : '';
+        const unmetered = s.has_usage === false || !Number(s.total_tokens || 0);
+        const lost = !unmetered && Boolean(s.cache_drop);
+        const badges = [
+          s.switched_model ? `<span class="tag warn">Đổi model</span>` : '',
+          s.media_count ? `<span class="tag warn">📎 ${s.media_count} media</span>` : '',
+          s.error ? `<span class="tag bad">Lỗi</span>` : '',
+        ].filter(Boolean).join('');
+
+        const detailHtml = isOpen ? `<div class="step-detail">
+          <div class="dim">Bước #${s.step_index} (${esc(s.model)}) · Lượt #${s.turn_index || 1} · ${fmtTime(s.timestamp)}${s.duration_ms ? ` · Chờ ${fmtSec(s.duration_ms)}` : ''}</div>
+          ${unmetered ? `<div class="dim" style="margin-top:4px">Bước này không có token usage trong transcript.jsonl.</div>` : `<div class="bill-grid num">
+            <div>Input mới<br><b>${fmtTok(s.uncached_input_tokens)}</b></div>
+            <div>Cache đọc<br><b>${fmtTok(s.cached_tokens)}</b> (${s.cache_hit_rate}%)</div>
+            <div>Output<br><b>${fmtTok(s.output_tokens)}</b></div>
+          </div>
+          <div class="dim" style="margin-top:5px">Burn bước: <b style="color:var(--indigo)">${fmtTok(s.burn_tokens)}</b> · Burn lũy kế: <b style="color:var(--fg)">${fmtTok(s.cum_burn_tokens)}</b>${s.cache_drop ? ` · <span class="bad">Sập cache (${esc(s.cache_drop_cause)})</span>` : ''}</div>`}
+          ${s.preview ? `<div style="margin-top:5px;color:var(--dim)">"${esc(s.preview)}"</div>` : ''}
+          ${s.error ? `<div class="err-txt">Lỗi: ${esc(s.error)}</div>` : ''}
+        </div>` : '';
+
+        return `<div class="step-item ${isHl ? 'hl' : ''}${lost ? ' lost' : ''}" data-step="${s.step_index}" style="--ca:${lvl(s.burn_tokens, mBurn, 0, 90)}">
+          <div class="step-top">
+            <span class="step-id num">#${s.step_index} <span class="dim" style="font-weight:600">· lượt ${s.turn_index || 1}${s.duration_ms ? ` · ${fmtSec(s.duration_ms)}` : ''}</span></span>
+            <span class="step-burn num">${unmetered ? '<span class="dim">—</span>' : `🔥 ${fmtTok(s.burn_tokens)}`}</span>
+          </div>
+          ${unmetered ? `<div class="step-meta num"><span class="tag">${esc(s.model)}</span>${badges}${toolsHtml}</div>` : `<div class="step-grid num">
+            <span class="chip in" style="--a:${lvl(s.uncached_input_tokens, mIn, 6, 36)}">In ${fmtTok(s.uncached_input_tokens)}</span>
+            <span class="chip ca${lost ? ' lost' : ''}" style="--h:${(120 * Math.min(1, Math.max(0, (s.cache_hit_rate - 60) / 40))).toFixed(0)}">${lost ? '❗' : ''}Ca ${s.cache_hit_rate}%</span>
+            <span class="chip out" style="--a:${lvl(s.output_tokens, mOut, 6, 36)}">Out ${fmtTok(s.output_tokens)}</span>
+            <span class="chip lat">${s.duration_ms ? fmtSec(s.duration_ms) : '—'}</span>
+          </div>
+          <div class="step-meta num">
+            <span class="ctx">Ngữ cảnh ${fmtTok(s.input_tokens)} <span class="${s.delta_context >= 0 ? 'up' : 'down'}">${deltaStr}</span></span>
+            ${badges}${toolsHtml}
+          </div>`}
+          ${detailHtml}
+        </div>`;
+      }).join('') : '<p class="dim" style="padding:12px 0">Chưa có bước gọi model nào.</p>';
+    } else if (activeTab === 'turns') {
+      tabBody = (report.turns || []).length ? [...report.turns].reverse().map(tr => `
+        <div class="list-row">
+          <div class="list-main">
+            <div class="list-title"><b>Lượt #${tr.turn_index}:</b> ${esc(tr.text || '(Không có nội dung)')}</div>
+            <div class="list-sub num">${tr.step_count} bước · ${tr.tool_calls} tool · đỉnh ${fmtTok(tr.peak_context)} · chờ ${fmtSec(tr.duration_ms)}${tr.media_count ? ` · 📎${tr.media_count}` : ''}</div>
+          </div>
+          <div class="list-right num" style="color:var(--indigo)">${fmtTok(tr.burn_tokens)}<div class="dim" style="font-size:10.5px;font-weight:600">burn</div></div>
+        </div>`).join('') : '<p class="dim" style="padding:12px 0">Chưa có lượt hỏi nào.</p>';
+    } else {
+      const mHtml = (report.models || []).map(m => {
+        const sub = m.unmetered_steps > 0 && !m.input_tokens && !m.output_tokens
+          ? `${m.steps} bước · Không có thống kê token`
+          : `${m.steps} bước · Mới ${fmtTok(m.uncached_input_tokens)} · Cache ${m.cache_hit_pct}% · Out ${fmtTok(m.output_tokens)}${m.avg_duration_ms ? ` · TB ${fmtSec(m.avg_duration_ms)}` : ''}`;
+        return `<div class="list-row">
+          <div class="list-main">
+            <div class="list-title"><b>${esc(m.model)}</b></div>
+            <div class="list-sub num">${sub}</div>
+          </div>
+          <div class="list-right num" style="color:var(--indigo)">${fmtTok(m.burn_tokens)}<div class="dim" style="font-size:10.5px;font-weight:600">burn</div></div>
+        </div>`;
+      }).join('');
+      const tHtml = (report.tools || []).length
+        ? `<div class="box-hdr" style="margin-top:12px"><span>Công cụ đã gọi (${report.tool_call_count})</span></div>
+           <div class="step-tools">${report.tools.map(tl => `<span class="tag">${esc(tl.name)} ×${tl.count}</span>`).join('')}</div>` : '';
+      tabBody = `<div class="box-hdr" style="margin-top:6px"><span>Model & Quota Burn</span></div>${mHtml || '<div class="dim">Chưa có dữ liệu.</div>'}${tHtml}`;
+    }
+
+    const projPills = (gr.active_projects || []).map(p => `<span class="pill proj">${esc(projLabels[p] || p)}</span>`).join('');
+    const slowest = rad.slowest_step;
+
+    main.innerHTML = `
+      <div class="hdr">
+        <div class="title">${esc(report.title)}</div>
+        <div class="actions">
+          <button id="btnCsv" title="Xuất CSV từng bước">CSV</button>
+          <button id="btnRef" title="Làm mới ngay">↻</button>
+        </div>
+      </div>
+      <div class="meta-row num">
+        <span class="pill model"><span class="live-dot"></span>${esc(report.primary_model)}</span>
+        ${projPills}
+        <span>${report.user_turn_count} lượt · ${modelStepCount} bước · ${report.tool_call_count} tool${report.duration_seconds ? ` · ${fmtDur(report.duration_seconds)}` : ''}</span>
+      </div>
+
+      <div id="warmAlert"></div>
+
+      <div class="hero" style="--hero-c:${scoreColor}">
+        <div class="ring-wrap">
+          <svg width="58" height="58" viewBox="0 0 58 58">
+            <circle cx="29" cy="29" r="${r}" fill="none" stroke="var(--line)" stroke-width="5.5"/>
+            <circle cx="29" cy="29" r="${r}" fill="none" stroke="${scoreColor}" stroke-width="5.5"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dash.toFixed(1)}" stroke-linecap="round"/>
+          </svg>
+          <div class="ring-val num" style="color:${scoreColor}">${h.score}</div>
+        </div>
+        <div>
+          <div class="opt-top">
+            <span class="opt-badge ${badgeCls}">${esc(h.label)}</span>
+            <span class="dim num" style="font-size:11px;font-weight:600">TB ${h.recent_avg_sec || 0}s/bước</span>
+          </div>
+          <div class="opt-action">${esc(h.action)}</div>
+          <details class="opt-more"${heroOpen ? ' open' : ''}>
+            <summary>Lý do & Gợi ý</summary>
+            <ul>
+              ${(h.reasons || []).map(x => `<li>${esc(x)}</li>`).join('')}
+              ${(h.tips || []).map(x => `<li class="warn">${esc(x)}</li>`).join('')}
+            </ul>
+          </details>
+        </div>
+      </div>
+
+      ${guardHtml}
+
+      <div class="kpilist num">
+        <div class="krow"><span class="kl">Ngữ cảnh</span><b class="kv" style="color:var(--blue)">${fmtTok(t.current_context)}</b><span class="ks">${h.ctx_pct}% mốc 200K · ${h.auto_compact_pct}% trần 500K${t.peak_context > t.current_context ? ` · đỉnh ${fmtTok(t.peak_context)}` : ''}</span></div>
+        <div class="mini-bar"><i style="width:${Math.min(100, h.ctx_pct || 0)}%;background:${h.ctx_pct >= 100 ? 'var(--rose)' : h.ctx_pct >= 75 ? 'var(--amber)' : 'var(--blue)'}"></i></div>
+
+        <div class="krow"><span class="kl">Đốt Quota</span><b class="kv" style="color:var(--indigo)">${fmtTok(burnTotal)}</b><span class="ks">Cache hit <span style="color:var(--cyan);font-weight:700">${t.cache_hit_pct}%</span> · ${fmtTok(t.burn_per_turn)}/lượt</span></div>
+        <div class="bar-track">
+          ${pIn > 0.2 ? `<div class="bar-in" style="width:${pIn.toFixed(1)}%"></div>` : ''}
+          ${pCa > 0.2 ? `<div class="bar-cache" style="width:${pCa.toFixed(1)}%"></div>` : ''}
+          ${pOut > 0.2 ? `<div class="bar-out" style="width:${pOut.toFixed(1)}%"></div>` : ''}
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--blue)"></i>Mới ${fmtTok(t.uncached_input_tokens)}</span>
+          <span><i class="dot" style="background:var(--cyan)"></i>Cache ${fmtTok(t.cached_tokens)}</span>
+          <span><i class="dot" style="background:var(--purple)"></i>Out ${fmtTok(t.output_tokens)} (×${t.burn_out_weight || 4})</span>
+        </div>
+      </div>
+
+      <div class="radar-grid num">
+        <div class="radar-tile ${slowest ? 'clickable' : ''}" id="slowTile" title="${slowest ? 'Bấm để nhảy tới bước chậm nhất' : ''}">
+          <span class="radar-lbl">⏱️ Độ trễ bước</span>
+          <span class="radar-val">${fmtSec(rad.avg_step_ms)} <span class="dim" style="font-size:11px;font-weight:600">TB</span></span>
+          <span class="radar-sub">${slowest ? `Chậm nhất #${slowest.step_index}: ${fmtSec(slowest.duration_ms)}` : `Tổng chờ ${fmtSec(rad.total_wait_ms)}`}</span>
+        </div>
+        <div class="radar-tile">
+          <span class="radar-lbl">💥 Sập Cache</span>
+          <span class="radar-val ${rad.cache_drop_count ? 'bad' : 'good'}">${rad.cache_drop_count || 0} lần</span>
+          <span class="radar-sub">Cache gần đây ${h.recent_cache_pct}%</span>
+        </div>
+        <div class="radar-tile">
+          <span class="radar-lbl">🔀 Đổi Model</span>
+          <span class="radar-val ${rad.model_switch_count >= 3 ? 'warn' : ''}">${rad.model_switch_count || 0} lần</span>
+          <span class="radar-sub">Đổi giữa phiên dễ reset cache</span>
+        </div>
+        <div class="radar-tile">
+          <span class="radar-lbl">📎 Media & Lỗi</span>
+          <span class="radar-val ${(rad.media_after_warn || rad.error_count) ? 'warn' : ''}">${rad.media_item_count || 0} file · ${rad.error_count || 0} lỗi</span>
+          <span class="radar-sub">${rad.media_after_warn ? `${rad.media_after_warn} file lúc ctx ≥150K` : `${rad.api_error_count || 0} API / ${rad.tool_error_count || 0} tool`}</span>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="box">
+          <div class="chart-hdr">
+            <span class="chart-title">📈 Ngữ cảnh theo Bước</span>
+            <div class="chart-legend num">
+              <span><i class="chart-dot" style="background:var(--cyan)"></i>Cache</span>
+              <span><i class="chart-dot" style="background:var(--blue)"></i>Mới</span>
+              <span><i class="chart-dot" style="background:var(--purple)"></i>Out</span>
+              <span><i class="chart-dot" style="background:var(--rose);border-radius:50%"></i>Sập</span>
+            </div>
+          </div>
+          <div class="chart-wrap">${renderContextChart(tokenSteps, t.ctx_warn, t.ctx_compact)}</div>
+          <div class="chart-note">Vạch đứt 150K (bắt đầu chậm) / 200K (nên <code>/compact</code>).</div>
+        </div>
+
+        <div class="box">
+          <div class="chart-hdr">
+            <span class="chart-title">🔥 Đốt Quota & Độ trễ</span>
+            <div class="chart-legend num">
+              <span><i class="chart-dot" style="background:var(--blue)"></i>Mới</span>
+              <span><i class="chart-dot" style="background:var(--purple)"></i>Out×4</span>
+              <span><i class="chart-dot" style="background:var(--amber)"></i>Độ trễ (s)</span>
+            </div>
+          </div>
+          <div class="chart-wrap">${renderBurnLatencyChart(tokenSteps, t.burn_out_weight)}</div>
+          <div class="chart-note">${esc(tr.summary || '')}</div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab ${activeTab === 'steps' ? 'active' : ''}" data-tab="steps">Từng bước (${modelStepCount})</button>
+        <button class="tab ${activeTab === 'turns' ? 'active' : ''}" data-tab="turns">Lượt hỏi (${report.user_turn_count})</button>
+        <button class="tab ${activeTab === 'models' ? 'active' : ''}" data-tab="models">Model & Tool</button>
+      </div>
+      <div id="tabBody">${tabBody}</div>
+
+      <footer>
+        <span>Tự cập nhật mỗi 3s · Session Pulse</span>
+        <span class="num">${report.updated_at ? new Date(report.updated_at).toLocaleTimeString('vi-VN') : ''}</span>
+      </footer>
+    `;
+
+    main.querySelector('.opt-more')?.addEventListener('toggle', e => { heroOpen = e.target.open; });
+    main.querySelector('#btnRef')?.addEventListener('click', () => load(true));
+    main.querySelector('#btnCsv')?.addEventListener('click', exportCsv);
+    if (slowest) {
+      main.querySelector('#slowTile')?.addEventListener('click', () => jumpToStep(slowest.step_index));
+    }
+    lastWarmHtml = '';
+    updateWarmBanner();
+
+    main.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => {
+      activeTab = btn.dataset.tab;
+      render();
+    }));
+    main.querySelectorAll('.step-item').forEach(el => el.addEventListener('click', () => {
+      const idx = Number(el.dataset.step);
+      expandedStep = expandedStep === idx ? null : idx;
+      highlightStep = expandedStep;
+      render();
+    }));
+
+    const stepMap = new Map(tokenSteps.map(s => [s.step_index, s]));
+    if (tooltipEl) tooltipEl.style.display = 'none';
+    main.querySelectorAll('.chart-hit').forEach(el => {
+      el.addEventListener('mousemove', e => {
+        if (!tooltipEl) return;
+        const s = stepMap.get(Number(el.dataset.step));
+        if (!s) return;
+        const tools = (s.tool_details || []).map(td => td.name).slice(0, 4);
+        tooltipEl.innerHTML = `
+          <div class="num" style="font-weight:700;padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--line)">
+            Bước #${s.step_index} · Lượt #${s.turn_index || 1}${s.cache_drop ? ' ❗Sập cache' : ''}
+          </div>
+          <div class="dim" style="font-size:10.5px;margin-bottom:4px">${esc(s.model || '-')}</div>
+          <div class="tt-row"><span>Ngữ cảnh / Cache:</span><strong class="num">${fmtTok(s.input_tokens)} (${s.cache_hit_rate}%)</strong></div>
+          <div class="tt-row dim" style="font-size:10.5px"><span>• Mới / Cache / Out:</span><span class="num">${fmtTok(s.uncached_input_tokens)} / ${fmtTok(s.cached_tokens)} / ${fmtTok(s.output_tokens)}</span></div>
+          <div class="tt-row"><span>Burn bước / Lũy kế:</span><strong class="num" style="color:var(--indigo)">${fmtTok(s.burn_tokens)} / ${fmtTok(s.cum_burn_tokens)}</strong></div>
+          <div class="tt-row"><span>Độ trễ bước:</span><strong class="num" style="color:var(--amber)">${fmtSec(s.duration_ms)}</strong></div>
+          ${tools.length ? `<div style="margin-top:4px;font-size:10px;color:var(--purple)">🔧 ${esc(tools.join(', '))}</div>` : ''}
+          <div class="dim" style="margin-top:4px;font-size:10px">Bấm để nhảy tới bước này</div>
+        `;
+        tooltipEl.style.display = 'block';
+        const tw = tooltipEl.offsetWidth || 235;
+        const th = tooltipEl.offsetHeight || 150;
+        const left = e.clientX + 14 + tw > window.innerWidth ? Math.max(6, e.clientX - tw - 10) : e.clientX + 14;
+        const top = Math.max(6, Math.min(window.innerHeight - th - 8, e.clientY + 12));
+        tooltipEl.style.left = left + 'px';
+        tooltipEl.style.top = top + 'px';
+      });
+      el.addEventListener('mouseleave', () => {
+        if (tooltipEl) tooltipEl.style.display = 'none';
+      });
+      el.addEventListener('click', () => {
+        if (tooltipEl) tooltipEl.style.display = 'none';
+        jumpToStep(Number(el.dataset.step));
+      });
+    });
+  }
+
+  async function load(force = false) {
+    if (!conversationId) {
+      report = { error: 'no-conversation' };
+      render();
+      return;
+    }
+    try {
+      const res = await doFetch(`/api/session?conversationId=${encodeURIComponent(conversationId)}`);
+      const data = await res.json();
+      const sig = JSON.stringify({ ...data, updated_at: '' });
+      if (force || sig !== lastSig) {
+        lastSig = sig;
+        report = data;
+        render();
+      }
+    } catch (err) {
+      if (!report) {
+        report = { error: 'failed', message: err.message };
+        render();
+      }
+    }
+  }
+
+  syncThemeContrast();
+  load(true);
+  setInterval(() => load(false), POLL_MS);
+  setInterval(updateWarmBanner, 1000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+{
+  "projects": {
+    "hub_fw": {
+      "label": "Hub Firmware",
+      "match": ["/hub-fw/", "projects/hub-fw"],
+      "build_exts": [".h", ".hpp", ".c", ".cpp", ".ino", ".ini"],
+      "build_tool": "pio"
+    },
+    "node_fw": {
+      "label": "Node Firmware",
+      "match": ["node-fw", "node_fw"],
+      "build_exts": [".h", ".hpp", ".c", ".cpp", ".ino", ".ini"],
+      "build_tool": "pio"
+    },
+    "web_pwa": {
+      "label": "Web PWA",
+      "match": ["web-pwa", "web_pwa"],
+      "asset_exts": [".js", ".html", ".htm", ".css", ".mjs", ".json"]
+    }
+  },
+  "study_badge": {
+    "id": "study_notes",
+    "label": "Study Notes",
+    "exts": [".md", ".asc", ".m", ".v", ".sv", ".slx", ".cir", ".lib", ".pdf"],
+    "keywords": ["obsidian"]
+  },
+  "sync_pairs": [
+    {
+      "id": "protocol_sync",
+      "title": "Đồng bộ giao thức (Protocol.h)",
+      "left_project": "hub_fw",
+      "left_files": ["protocol.h"],
+      "right_project": "node_fw",
+      "right_files": ["protocol.h"]
+    },
+    {
+      "id": "web_fw_sync",
+      "title": "Contract Web ↔ Firmware",
+      "left_project": "hub_fw",
+      "left_files": ["webdashboard.h"],
+      "right_project": "web_pwa",
+      "right_files": ["device.js"]
+    }
+  ],
+  "version_bump_rules": [
+    {
+      "id": "pwa_sw_bump",
+      "title": "PWA Cache Bust (sw.js)",
+      "project": "web_pwa",
+      "watch_exts": [".js", ".html", ".htm", ".css", ".mjs", ".json"],
+      "bump_file": "sw.js"
+    }
+  ]
+}

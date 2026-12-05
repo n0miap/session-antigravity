@@ -1,0 +1,18 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "Session Pulse",
+  "description": "Theo dõi sức khỏe phiên, ngữ cảnh, cache, độ trễ, mức đốt quota và kiểm tra đồng bộ project.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "Session Pulse",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Session Pulse"
+      }
+    ]
+  }
+}
