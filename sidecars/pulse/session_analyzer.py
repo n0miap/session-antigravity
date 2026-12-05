@@ -776,11 +776,17 @@ def analyze_transcript(
     media_step_count = 0
     media_item_count = 0
     media_after_warn = 0
+    media_high_ctx_steps: list[int] = []
     cache_drop_count = 0
+    edit_retry_count = 0
 
     switched_since_prev_token = False
     media_since_prev_token = False
     pending_media_items = 0
+    pending_media_steps: list[int] = []
+
+    read_counts: dict[tuple[str, int | None, int | None], dict[str, Any]] = {}
+    recent_edited_rev: list[str] = []
 
     models_map: dict[str, dict[str, Any]] = {}
     tools_map: dict[str, int] = {}
@@ -823,6 +829,13 @@ def analyze_transcript(
             err_msg = err_text or content_str
             if err_msg:
                 recent_errors.append({"step_index": step_idx, "message": _truncate(_collapse_ws(err_msg), 160)})
+            if (
+                "target content not found" in msg_check
+                or "no match" in msg_check
+                or "must exactly match existing file text" in msg_check
+                or "edits failed" in msg_check
+            ):
+                edit_retry_count += 1
 
         raw_model = str(step.get("model") or "").strip()
         switched_here = False
@@ -862,10 +875,31 @@ def analyze_transcript(
         raw_media = step.get("media")
         step_media_items = len(raw_media) if isinstance(raw_media, list) else (1 if raw_media else 0)
         for tn, args_dict, _ in tc_raw:
-            if tn.lower() == "read_file" and isinstance(args_dict, dict):
-                fpath = str(args_dict.get("Path") or args_dict.get("path") or "").lower()
-                if any(fpath.endswith(ext) for ext in MEDIA_EXTS):
+            low_tn = tn.lower()
+            if low_tn == "read_file" and isinstance(args_dict, dict):
+                fpath = _clean_path_str(args_dict.get("Path") or args_dict.get("path"))
+                low_fp = fpath.lower()
+                if any(low_fp.endswith(ext) for ext in MEDIA_EXTS):
                     step_media_items += 1
+                if fpath:
+                    s_line = args_dict.get("StartLine")
+                    e_line = args_dict.get("EndLine")
+                    rkey = (low_fp, s_line if isinstance(s_line, int) else None, e_line if isinstance(e_line, int) else None)
+                    rec = read_counts.setdefault(rkey, {
+                        "file": fpath.rsplit("/", 1)[-1] or fpath,
+                        "path": fpath,
+                        "count": 0,
+                        "steps": [],
+                    })
+                    rec["count"] += 1
+                    rec["steps"].append(step_idx)
+            _, edited_list = _collect_paths_from_tool(tn, args_dict)
+            for ep in edited_list:
+                bname = ep.rsplit("/", 1)[-1] or ep
+                if bname:
+                    if bname in recent_edited_rev:
+                        recent_edited_rev.remove(bname)
+                    recent_edited_rev.append(bname)
         if step_media_items > 0:
             media_step_count += 1
             media_item_count += step_media_items
@@ -916,14 +950,24 @@ def analyze_transcript(
         burn_tok = (uncached_in + BURN_OUT_WEIGHT * out_tok) if total_tok > 0 else 0
 
         if total_tok > 0:
-            if max(prev_ctx, total_in) >= CTX_WARN:
+            if (pending_media_items + step_media_items) > 0 and max(prev_ctx, total_in) >= CTX_WARN:
                 media_after_warn += pending_media_items + step_media_items
+                for ms in pending_media_steps:
+                    if ms not in media_high_ctx_steps:
+                        media_high_ctx_steps.append(ms)
+                if step_media_items > 0 and step_idx not in media_high_ctx_steps:
+                    media_high_ctx_steps.append(step_idx)
             pending_media_items = 0
+            pending_media_steps = []
         elif step_media_items > 0:
             if prev_ctx >= CTX_WARN:
                 media_after_warn += step_media_items
+                if step_idx not in media_high_ctx_steps:
+                    media_high_ctx_steps.append(step_idx)
             else:
                 pending_media_items += step_media_items
+                if step_idx not in pending_media_steps:
+                    pending_media_steps.append(step_idx)
 
         delta_ctx = 0
         cache_drop = False
@@ -958,25 +1002,33 @@ def analyze_transcript(
             m = models_map.setdefault(model_used, {
                 "model": model_used,
                 "steps": 0,
+                "token_steps": 0,
                 "input_tokens": 0,
                 "uncached_input_tokens": 0,
                 "cached_tokens": 0,
                 "output_tokens": 0,
                 "burn_tokens": 0,
                 "duration_ms": 0,
+                "max_duration_ms": 0,
                 "timed_steps": 0,
+                "cache_drop_count": 0,
                 "unmetered_steps": 0,
             })
             m["steps"] += 1
             if duration_ms > 0:
                 m["duration_ms"] += duration_ms
                 m["timed_steps"] += 1
+                if duration_ms > m["max_duration_ms"]:
+                    m["max_duration_ms"] = duration_ms
             if total_tok > 0:
+                m["token_steps"] += 1
                 m["input_tokens"] += total_in
                 m["uncached_input_tokens"] += uncached_in
                 m["cached_tokens"] += cached_in
                 m["output_tokens"] += out_tok
                 m["burn_tokens"] += burn_tok
+                if cache_drop:
+                    m["cache_drop_count"] += 1
             else:
                 m["unmetered_steps"] += 1
 
@@ -1033,6 +1085,7 @@ def analyze_transcript(
     models_list: list[dict[str, Any]] = []
     for m in models_map.values():
         m_in = m["input_tokens"]
+        t_cnt = m["token_steps"]
         models_list.append({
             "model": m["model"],
             "steps": m["steps"],
@@ -1041,12 +1094,30 @@ def analyze_transcript(
             "cached_tokens": m["cached_tokens"],
             "output_tokens": m["output_tokens"],
             "burn_tokens": m["burn_tokens"],
+            "burn_share_pct": round((m["burn_tokens"] / total_burn) * 100.0, 1) if total_burn > 0 else 0.0,
             "cache_hit_pct": round((m["cached_tokens"] / m_in) * 100.0, 1) if m_in > 0 else 0.0,
+            "cache_drop_count": m["cache_drop_count"],
             "avg_duration_ms": round(m["duration_ms"] / m["timed_steps"]) if m["timed_steps"] > 0 else 0,
+            "max_duration_ms": m["max_duration_ms"],
+            "avg_context": round(m_in / t_cnt) if t_cnt > 0 else 0,
             "unmetered_steps": m["unmetered_steps"],
         })
     models_list.sort(key=lambda x: (-x["burn_tokens"], -x["steps"]))
     primary_model = models_list[0]["model"] if models_list else (last_model or "unknown")
+    metered_models = [m for m in models_list if m["input_tokens"] > 0 or m["output_tokens"] > 0]
+    model_comparison: dict[str, Any] | None = None
+    if len(metered_models) >= 2:
+        timed_models = [m for m in metered_models if m["avg_duration_ms"] > 0]
+        fastest = min(timed_models, key=lambda x: x["avg_duration_ms"])["model"] if timed_models else ""
+        cache_models = [m for m in metered_models if m["input_tokens"] > 0]
+        best_cache = max(cache_models, key=lambda x: x["cache_hit_pct"])["model"] if cache_models else ""
+        drop_models = [m for m in metered_models if m["cache_drop_count"] > 0]
+        most_drops = max(drop_models, key=lambda x: x["cache_drop_count"])["model"] if drop_models else ""
+        model_comparison = {
+            "fastest_model": fastest,
+            "best_cache_model": best_cache,
+            "most_drops_model": most_drops,
+        }
     tools_list = [{"name": k, "count": v} for k, v in sorted(tools_map.items(), key=lambda kv: (-kv[1], kv[0]))]
     turns_list = [turns_map[k] for k in sorted(turns_map.keys())]
 
@@ -1079,6 +1150,81 @@ def analyze_transcript(
     )
     trends = _analyze_trends(token_steps)
     guardrails = _analyze_guardrails(events_for_guardrails, guardrails_cfg)
+
+    # Efficiency / redundant operation detector
+    redundant_all = [
+        {
+            "file": rec["file"],
+            "path": rec["path"],
+            "count": rec["count"],
+            "extra": rec["count"] - 1,
+            "steps": rec["steps"],
+        }
+        for rec in read_counts.values()
+        if rec["count"] >= 2
+    ]
+    redundant_all.sort(key=lambda x: (-x["extra"], -x["count"], x["file"]))
+    redundant_read_total = sum(x["extra"] for x in redundant_all)
+    redundant_reads = redundant_all[:5]
+
+    eff_warnings: list[str] = []
+    if redundant_read_total > 0:
+        eff_warnings.append(
+            f"Đọc lặp {redundant_read_total} lần trên {len(redundant_all)} file "
+            f"(nhiều nhất: {redundant_reads[0]['file']} ×{redundant_reads[0]['count']})."
+        )
+    if media_high_ctx_steps:
+        step_tags = ", ".join(f"#{x}" for x in media_high_ctx_steps[:4])
+        eff_warnings.append(f"Nạp media/PDF {media_after_warn} lần khi ngữ cảnh ≥150K (bước {step_tags}).")
+    if edit_retry_count > 0:
+        eff_warnings.append(f"{edit_retry_count} lần sửa file bị trượt Target (edit retry).")
+
+    if redundant_read_total >= 3:
+        health["tips"].append(
+            f"Có {redundant_read_total} lần đọc lặp cùng vùng file → nên đọc 1 lần đủ dải dòng hoặc dùng outline."
+        )
+
+    efficiency = {
+        "redundant_read_total": redundant_read_total,
+        "redundant_reads": redundant_reads,
+        "media_high_ctx_steps": media_high_ctx_steps,
+        "edit_retry_count": edit_retry_count,
+        "warnings": eff_warnings,
+    }
+
+    # 1-click /compact & new-session handoff prompts (basenames only, no raw local paths)
+    recent_edited_files = list(reversed(recent_edited_rev))[:8]
+    active_proj_labels = [guardrails["project_labels"].get(p, p) for p in guardrails["active_projects"]]
+    pending_checks = [c for c in guardrails["checks"] if c["status"] in ("warn", "fail")]
+
+    compact_parts = ["mục tiêu chính"]
+    if recent_edited_files:
+        compact_parts.append(f"các file vừa sửa ({', '.join(recent_edited_files[:5])})")
+    else:
+        compact_parts.append("trạng thái hiện tại")
+    if pending_checks:
+        compact_parts.append(f"các mục chưa xong ({', '.join(c['title'] for c in pending_checks[:3])})")
+    else:
+        compact_parts.append("các quyết định kỹ thuật đã chốt")
+    compact_prompt = f"/compact Giữ lại: {', '.join(compact_parts)}. Bỏ bớt log đọc file cũ."
+
+    handoff_lines = [f"Tiếp tục task: {title or f'Session {session_id[:8]}'}"]
+    if active_proj_labels:
+        handoff_lines.append(f"Project: {', '.join(active_proj_labels)}")
+    if last_prompt:
+        handoff_lines.append(f"Yêu cầu gần nhất: {_truncate(last_prompt, 180)}")
+    if recent_edited_files:
+        handoff_lines.append(f"File vừa sửa: {', '.join(recent_edited_files)}")
+    if pending_checks:
+        pending_txt = "; ".join(f"{c['title']} ({c['detail']})" for c in pending_checks[:4])
+        handoff_lines.append(f"Cần kiểm tra tiếp: {pending_txt}")
+    handoff_lines.append("Hãy tiếp tục trực tiếp từ trạng thái trên, không cần đọc lại toàn bộ lịch sử cũ.")
+
+    handoff = {
+        "recent_edited_files": recent_edited_files,
+        "compact_prompt": compact_prompt,
+        "new_session_prompt": "\n".join(handoff_lines),
+    }
 
     return {
         "session_id": session_id,
@@ -1131,6 +1277,9 @@ def analyze_transcript(
         "health": health,
         "trends": trends,
         "guardrails": guardrails,
+        "efficiency": efficiency,
+        "handoff": handoff,
+        "model_comparison": model_comparison,
         "models": models_list,
         "tools": tools_list,
         "turns": turns_list,

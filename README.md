@@ -4,14 +4,14 @@
 
 ## Tính năng chính
 
-- **Điểm Sức khỏe Phiên (0–100) & Gợi ý `/compact`**: Đánh giá dựa trên độ phình ngữ cảnh (so với mốc `150K`, `/compact` `200K` và trần auto-compact `500K`), tỷ lệ cache hit gần đây, độ trễ phản hồi, media nạp lúc ngữ cảnh cao và tần suất lỗi → gợi ý *Mới bắt đầu / Khỏe · Tiếp tục / Nên /compact / Nên tạo phiên mới*.
+- **Điểm Sức khỏe Phiên (0–100) & Bàn giao 1 chạm**: Đánh giá dựa trên độ phình ngữ cảnh (so với mốc `150K`, `/compact` `200K` và trần auto-compact `500K`), tỷ lệ cache hit gần đây, độ trễ phản hồi, media nạp lúc ngữ cảnh cao và tần suất lỗi → gợi ý *Mới bắt đầu / Khỏe · Tiếp tục / Nên /compact / Nên tạo phiên mới*, kèm nút **Copy `/compact`** & **Copy prompt bàn giao phiên mới**.
 - **Đếm ngược giữ ấm Cache (Cache-Warm Timer)**: Theo dõi TTL giữ cache theo thời gian thực cho **Gemini 4 Hydrogen** (5 phút) và **Gemini 4 Neon** (59 phút).
-- **Thước đo Đốt Quota (Quota Burn)**: Tính `burn_tokens = uncached_input + 4 × output_tokens` (tách biệt với `cache_read`), tổng hợp theo bước, lượt hỏi và từng model.
-- **Radar Hiệu năng**:
+- **Thước đo Đốt Quota & So sánh Model**: Tính `burn_tokens = uncached_input + 4 × output_tokens` (tách biệt với `cache_read`), so sánh trực tiếp tỷ lệ cache hit, số lần sập cache, độ trễ TB/max và tỷ trọng burn giữa các model trong cùng phiên.
+- **Radar Hiệu năng & Phát hiện Thao tác thừa**:
   - Độ trễ trung bình & bước chậm nhất (bấm vào ô chậm nhất để nhảy thẳng tới bước đó).
   - Số lần **Sập Cache** kèm nguyên nhân (`model_switch`, `media`, `ttl_or_invalidate`).
   - Số lần **Đổi Model/Effort** giữa phiên.
-  - Theo dõi **Media/PDF** (đặc biệt khi nạp lúc ngữ cảnh `≥ 150K`) và số lỗi API/tool.
+  - Bắt **đọc lặp cùng vùng file** (`redundant_reads`), **Media/PDF nạp lúc ngữ cảnh `≥ 150K`**, và **sửa file trượt Target** (`edit_retry`).
 - **2 Biểu đồ tương tác & Xuất CSV**: Biểu đồ *Ngữ cảnh theo Bước* và *Đốt Quota & Độ trễ*, hover xem chi tiết, click cột để nhảy thẳng tới bước đó.
 - **Project Guardrails tùy biến (`guardrails.local.json`)**: Khai báo các rule kiểm tra đồng bộ đa repo (ví dụ firmware ↔ web contract, version bump `sw.js`, trạng thái build `pio run`) hoàn toàn tách khỏi mã nguồn để an toàn khi chia sẻ lên GitHub.
 

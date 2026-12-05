@@ -367,6 +367,126 @@ class SessionPulseTests(unittest.TestCase):
         self.assertEqual(rep["guardrails"]["checks"], [])
         self.assertEqual(rep["guardrails"]["project_labels"], {})
 
+    def test_model_comparison_enrichment(self):
+        tp = self._write_transcript([
+            {
+                "step_index": 0,
+                "type": "USER_INPUT",
+                "created_at": "2026-12-05T10:00:00Z",
+                "content": "<USER_REQUEST>Compare models</USER_REQUEST>",
+            },
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-05T10:00:05Z",
+                "model": "gemini-4-hydrogen-high",
+                "input_tokens": 5_000,
+                "cache_read_tokens": 45_000,
+                "output_tokens": 500,
+            },
+            {
+                "step_index": 2,
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-05T10:00:25Z",
+                "model": "gemini-4-neon-high",
+                "input_tokens": 50_000,
+                "cache_read_tokens": 5_000,
+                "output_tokens": 1_000,
+            },
+        ])
+        rep = sa.analyze_transcript(tp, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        by_m = {m["model"]: m for m in rep["models"]}
+        self.assertEqual(by_m["gemini-4-hydrogen-high"]["cache_drop_count"], 0)
+        self.assertEqual(by_m["gemini-4-hydrogen-high"]["avg_duration_ms"], 5000)
+        self.assertEqual(by_m["gemini-4-hydrogen-high"]["max_duration_ms"], 5000)
+        self.assertEqual(by_m["gemini-4-hydrogen-high"]["avg_context"], 50_000)
+        self.assertEqual(by_m["gemini-4-neon-high"]["cache_drop_count"], 1)
+        self.assertEqual(by_m["gemini-4-neon-high"]["max_duration_ms"], 20_000)
+        self.assertAlmostEqual(
+            by_m["gemini-4-hydrogen-high"]["burn_share_pct"] + by_m["gemini-4-neon-high"]["burn_share_pct"],
+            100.0,
+            places=0,
+        )
+        cmp_info = rep["model_comparison"]
+        self.assertIsNotNone(cmp_info)
+        self.assertEqual(cmp_info["fastest_model"], "gemini-4-hydrogen-high")
+        self.assertEqual(cmp_info["best_cache_model"], "gemini-4-hydrogen-high")
+        self.assertEqual(cmp_info["most_drops_model"], "gemini-4-neon-high")
+
+    def test_efficiency_redundant_reads_edit_retries_and_media_steps(self):
+        tp = self._write_transcript([
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "model": "gemini-4-hydrogen-high",
+                "input_tokens": 10_000,
+                "output_tokens": 100,
+                "tool_calls": [
+                    # Distinct ranged slices of main.cpp -> NOT redundant
+                    {"name": "read_file", "args": {"Path": r"C:\projects\hub-fw\src\main.cpp", "StartLine": 1, "EndLine": 200}},
+                    {"name": "read_file", "args": {"Path": r"C:\projects\hub-fw\src\main.cpp", "StartLine": 201, "EndLine": 400}},
+                    # Duplicate full reads of Config.h -> redundant
+                    {"name": "read_file", "args": {"Path": r"C:\projects\hub-fw\src\Config.h"}},
+                ],
+            },
+            {
+                "step_index": 2,
+                "type": "PLANNER_RESPONSE",
+                "model": "gemini-4-hydrogen-high",
+                "input_tokens": 160_000,
+                "output_tokens": 100,
+                "tool_calls": [
+                    {"name": "read_file", "args": {"Path": r"C:\projects\hub-fw\src\Config.h"}},
+                    {"name": "read_file", "args": {"Path": r"C:\projects\hub-fw\src\Config.h"}},
+                    {"name": "read_file", "args": {"Path": r"C:\projects\hub-fw\docs\diagram.png"}},
+                ],
+            },
+            {
+                "step_index": 3,
+                "type": "GENERIC",
+                "status": "ERROR",
+                "error": "target content not found in the file; the Target must exactly match existing file text",
+            },
+        ])
+        rep = sa.analyze_transcript(tp, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+        eff = rep["efficiency"]
+        self.assertEqual(eff["redundant_read_total"], 2)
+        self.assertEqual(len(eff["redundant_reads"]), 1)
+        self.assertEqual(eff["redundant_reads"][0]["file"], "Config.h")
+        self.assertEqual(eff["redundant_reads"][0]["count"], 3)
+        self.assertEqual(eff["media_high_ctx_steps"], [2])
+        self.assertEqual(eff["edit_retry_count"], 1)
+        self.assertEqual(len(eff["warnings"]), 3)
+
+    def test_handoff_prompts_clean_basenames_and_guardrails(self):
+        tp = self._write_transcript([
+            {
+                "step_index": 0,
+                "type": "USER_INPUT",
+                "content": "<USER_REQUEST>Update ESP-NOW packet and web UI</USER_REQUEST>",
+            },
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "model": "gemini-4-hydrogen-high",
+                "input_tokens": 20_000,
+                "output_tokens": 300,
+                "tool_calls": [
+                    {"name": "edit_file", "args": {"Path": r"C:\projects\hub-fw\src\Protocol.h"}},
+                    {"name": "edit_file", "args": {"Path": r"C:\projects\web-pwa\js\device.js"}},
+                ],
+            },
+        ])
+        rep = sa.analyze_transcript(tp, "cccccccc-cccc-cccc-cccc-cccccccccccc")
+        ho = rep["handoff"]
+        self.assertEqual(ho["recent_edited_files"], ["device.js", "Protocol.h"])
+        self.assertTrue(ho["compact_prompt"].startswith("/compact"))
+        self.assertIn("Protocol.h", ho["compact_prompt"])
+        self.assertIn("device.js", ho["new_session_prompt"])
+        self.assertIn("PWA Cache Bust", ho["new_session_prompt"])
+        self.assertNotIn("C:\\", ho["new_session_prompt"])
+        self.assertNotIn("C:/", ho["new_session_prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()

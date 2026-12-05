@@ -121,6 +121,20 @@
   .opt-more { margin-top: 4px; font-size: 11px; color: var(--dim); }
   .opt-more summary { cursor: pointer; font-weight: 600; color: var(--fg); user-select: none; opacity: .85; }
   .opt-more ul { margin: 4px 0 0 15px; display: flex; flex-direction: column; gap: 2px; }
+  .handoff-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .btn-handoff { font-size: 10.5px; padding: 3px 7px; border-radius: 6px; }
+  .btn-handoff.primary {
+    border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+    background: color-mix(in srgb, var(--amber) 14%, transparent);
+  }
+  .eff-list { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .eff-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 6px; background: var(--card-2); }
+  .eff-link { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--blue); cursor: pointer; }
+  .model-card { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .model-card:last-child { border-bottom: none; }
+  .model-bar { height: 5px; border-radius: 999px; background: var(--card-2); overflow: hidden; margin: 5px 0 4px; }
+  .model-bar i { display: block; height: 100%; border-radius: 999px; background: var(--indigo); }
+  .cmp-callout { padding: 6px 8px; border-radius: 7px; background: var(--card-2); font-size: 11px; margin-bottom: 8px; border-left: 3px solid var(--blue); }
 
   .box { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; margin-bottom: 10px; }
   .box-hdr { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -510,6 +524,34 @@
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  async function copyText(text, btn) {
+    if (!text) return;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {}
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+    }
+    if (ok && btn) {
+      const orig = btn.dataset.origLabel || btn.textContent;
+      btn.dataset.origLabel = orig;
+      btn.textContent = '✓ Đã copy';
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    }
+  }
+
   function render() {
     syncThemeContrast();
     if (!report) return;
@@ -531,6 +573,9 @@
     const rad = report.radar || {};
     const gr = report.guardrails || {};
     const tr = report.trends || {};
+    const eff = report.efficiency || {};
+    const handoff = report.handoff || {};
+    const mCmp = report.model_comparison || null;
     const projLabels = gr.project_labels || {};
 
     const scoreColor = h.state === 'ok' ? 'var(--green)' : h.state === 'compact' ? 'var(--amber)' : h.state === 'new' ? 'var(--rose)' : 'var(--dim)';
@@ -569,6 +614,25 @@
         </div>
       </div>` : '';
 
+    const effWarnings = eff.warnings || [];
+    const effHtml = effWarnings.length ? `
+      <div class="box">
+        <div class="box-hdr">
+          <span>⚡ Thao tác thừa / Tối ưu</span>
+          <span class="num">${effWarnings.length} lưu ý</span>
+        </div>
+        <div class="eff-list">
+          ${(eff.redundant_reads || []).length ? `<div class="eff-item">
+            <span>🔁 Đọc lặp <b>${eff.redundant_read_total}</b> lần:</span>
+            ${(eff.redundant_reads || []).slice(0, 3).map(rr => `<button class="eff-link num" data-jump="${rr.steps[0]}" title="${esc(rr.path)}">${esc(rr.file)} ×${rr.count}</button>`).join('')}
+          </div>` : ''}
+          ${(eff.media_high_ctx_steps || []).length ? `<div class="eff-item">
+            <span>📎 Media/PDF khi ngữ cảnh ≥150K:</span>
+            ${(eff.media_high_ctx_steps || []).slice(0, 4).map(st => `<button class="eff-link num" data-jump="${st}">#${st}</button>`).join('')}
+          </div>` : ''}
+          ${eff.edit_retry_count ? `<div class="eff-item"><span>✏️ <b>${eff.edit_retry_count}</b> lần sửa file trượt Target (edit retry).</span></div>` : ''}
+        </div>
+      </div>` : '';
     let tabBody = '';
     if (activeTab === 'steps') {
       const mx = k => Math.max(1, ...tokenSteps.map(x => Number(x[k] || 0)));
@@ -629,22 +693,28 @@
           <div class="list-right num" style="color:var(--indigo)">${fmtTok(tr.burn_tokens)}<div class="dim" style="font-size:10.5px;font-weight:600">burn</div></div>
         </div>`).join('') : '<p class="dim" style="padding:12px 0">Chưa có lượt hỏi nào.</p>';
     } else {
+      const cmpHtml = mCmp ? `<div class="cmp-callout">
+        ${mCmp.fastest_model ? `⚡ Nhanh nhất: <b>${esc(mCmp.fastest_model)}</b>` : ''}
+        ${mCmp.best_cache_model ? ` · 💎 Cache tốt nhất: <b>${esc(mCmp.best_cache_model)}</b>` : ''}
+        ${mCmp.most_drops_model ? ` · 💥 Hay sập cache: <b class="bad">${esc(mCmp.most_drops_model)}</b>` : ''}
+      </div>` : '';
       const mHtml = (report.models || []).map(m => {
         const sub = m.unmetered_steps > 0 && !m.input_tokens && !m.output_tokens
           ? `${m.steps} bước · Không có thống kê token`
-          : `${m.steps} bước · Mới ${fmtTok(m.uncached_input_tokens)} · Cache ${m.cache_hit_pct}% · Out ${fmtTok(m.output_tokens)}${m.avg_duration_ms ? ` · TB ${fmtSec(m.avg_duration_ms)}` : ''}`;
-        return `<div class="list-row">
-          <div class="list-main">
+          : `${m.steps} bước · Mới ${fmtTok(m.uncached_input_tokens)} · Cache ${m.cache_hit_pct}% · Sập ${m.cache_drop_count || 0} · Out ${fmtTok(m.output_tokens)} · Ctx TB ${fmtTok(m.avg_context || 0)}${m.avg_duration_ms ? ` · TB ${fmtSec(m.avg_duration_ms)} (max ${fmtSec(m.max_duration_ms || 0)})` : ''}`;
+        return `<div class="model-card">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
             <div class="list-title"><b>${esc(m.model)}</b></div>
-            <div class="list-sub num">${sub}</div>
+            <div class="list-right num" style="color:var(--indigo)">${fmtTok(m.burn_tokens)} <span class="dim" style="font-size:10.5px;font-weight:600">(${m.burn_share_pct || 0}%)</span></div>
           </div>
-          <div class="list-right num" style="color:var(--indigo)">${fmtTok(m.burn_tokens)}<div class="dim" style="font-size:10.5px;font-weight:600">burn</div></div>
+          <div class="model-bar"><i style="width:${Math.min(100, m.burn_share_pct || 0)}%"></i></div>
+          <div class="list-sub num">${sub}</div>
         </div>`;
       }).join('');
       const tHtml = (report.tools || []).length
         ? `<div class="box-hdr" style="margin-top:12px"><span>Công cụ đã gọi (${report.tool_call_count})</span></div>
            <div class="step-tools">${report.tools.map(tl => `<span class="tag">${esc(tl.name)} ×${tl.count}</span>`).join('')}</div>` : '';
-      tabBody = `<div class="box-hdr" style="margin-top:6px"><span>Model & Quota Burn</span></div>${mHtml || '<div class="dim">Chưa có dữ liệu.</div>'}${tHtml}`;
+      tabBody = `<div class="box-hdr" style="margin-top:6px"><span>So sánh Model & Quota Burn</span></div>${cmpHtml}${mHtml || '<div class="dim">Chưa có dữ liệu.</div>'}${tHtml}`;
     }
 
     const projPills = (gr.active_projects || []).map(p => `<span class="pill proj">${esc(projLabels[p] || p)}</span>`).join('');
@@ -681,6 +751,10 @@
             <span class="dim num" style="font-size:11px;font-weight:600">TB ${h.recent_avg_sec || 0}s/bước</span>
           </div>
           <div class="opt-action">${esc(h.action)}</div>
+          ${(handoff.compact_prompt || handoff.new_session_prompt) ? `<div class="handoff-row">
+            <button id="btnCopyCompact" class="btn-handoff ${h.state === 'compact' ? 'primary' : ''}" title="Copy lệnh /compact kèm danh sách file đang làm">📋 Copy /compact</button>
+            <button id="btnCopyHandoff" class="btn-handoff ${h.state === 'new' ? 'primary' : ''}" title="Copy prompt tóm tắt để mở phiên chat mới">✨ Copy bàn giao phiên mới</button>
+          </div>` : ''}
           <details class="opt-more"${heroOpen ? ' open' : ''}>
             <summary>Lý do & Gợi ý</summary>
             <ul>
@@ -692,6 +766,7 @@
       </div>
 
       ${guardHtml}
+      ${effHtml}
 
       <div class="kpilist num">
         <div class="krow"><span class="kl">Ngữ cảnh</span><b class="kv" style="color:var(--blue)">${fmtTok(t.current_context)}</b><span class="ks">${h.ctx_pct}% mốc 200K · ${h.auto_compact_pct}% trần 500K${t.peak_context > t.current_context ? ` · đỉnh ${fmtTok(t.peak_context)}` : ''}</span></div>
@@ -778,6 +853,9 @@
     main.querySelector('.opt-more')?.addEventListener('toggle', e => { heroOpen = e.target.open; });
     main.querySelector('#btnRef')?.addEventListener('click', () => load(true));
     main.querySelector('#btnCsv')?.addEventListener('click', exportCsv);
+    main.querySelector('#btnCopyCompact')?.addEventListener('click', e => copyText(handoff.compact_prompt, e.currentTarget));
+    main.querySelector('#btnCopyHandoff')?.addEventListener('click', e => copyText(handoff.new_session_prompt, e.currentTarget));
+    main.querySelectorAll('.eff-link').forEach(btn => btn.addEventListener('click', () => jumpToStep(Number(btn.dataset.jump))));
     if (slowest) {
       main.querySelector('#slowTile')?.addEventListener('click', () => jumpToStep(slowest.step_index));
     }

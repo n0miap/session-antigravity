@@ -2,7 +2,7 @@
   "name": "session-pulse",
   "displayName": "Session Pulse",
   "description": "Live session health, context & cache radar, quota burn breakdown, step latency profiler, and configurable project sync/build guardrails in Antigravity's side panel.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "nomiap",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
